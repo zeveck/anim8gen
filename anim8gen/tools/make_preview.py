@@ -457,7 +457,9 @@ def render_html(payload: dict[str, Any]) -> str:
 
     ctx.imageSmoothingEnabled = payload.resampling === "lanczos";
     miniCtx.imageSmoothingEnabled = payload.resampling === "lanczos";
-    fpsInput.value = fpsInput.min || 1;
+    // Start at the animation's real speed: flicker shows there, and hides when the frames go by slowly.
+    fpsInput.max = String(Math.max(16, Number(payload.fps || 1)));
+    fpsInput.value = String(payload.fps || 1);
     meta.textContent = `${{payload.frames.length}} frames`;
     if (payload.webpSrc) {{
       miniWebpLink.href = payload.webpHref || payload.webpSrc;

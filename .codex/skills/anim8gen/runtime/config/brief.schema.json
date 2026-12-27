@@ -150,6 +150,14 @@
       "description": "Prepare PNG references for animation by cleaning hidden transparent pixels while preserving originals.",
       "default": true
     },
+    "matchTone": {
+      "description": "Match aligned frames' brightness and colour to the first frame, so the loop doesn't flicker: true for every frame over a limit unless it's meant to flash, or an array of frame indexes. Only when the user asks for it; raw frames are never changed.",
+      "default": false,
+      "oneOf": [
+        {"type": "boolean"},
+        {"type": "array", "items": {"type": "integer", "minimum": 1, "maximum": 11}}
+      ]
+    },
     "displayOffsets": {
       "type": "object",
       "description": "Optional preview-only x/y playback offsets keyed by frame index or label. These do not change source frames or review verdicts.",

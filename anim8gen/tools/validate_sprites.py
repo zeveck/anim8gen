@@ -14,6 +14,7 @@ from typing import Any
 from PIL import Image
 
 import render_options
+import tone
 
 
 Mask = list[bool]
@@ -138,6 +139,7 @@ def frame_stats(path: Path, frame: dict[str, Any], alpha_threshold: int) -> tupl
             "anchorStrategy": anchor_strategy,
             "anchor": [round(anchor[0], 3), round(anchor[1], 3)],
             "meanLuminance": round(mean_luminance, 3),
+            "meanColor": [round(value, 3) for value in tone.mean_color(image)],
             "dominantHueDegrees": dominant_hue,
             "mask": mask,
         },
@@ -222,6 +224,7 @@ def compare_frames(left: dict[str, Any], right: dict[str, Any], spec: dict[str, 
         add_warning(warnings, "dominantHueShiftDegrees", "dominant hue shifted more than expected", hue_shift, thresholds["dominantHueShiftDegrees"])
 
     warnings = [warning for warning in warnings if warning["metric"] not in ignored]
+    warnings += neighbor_tone_warnings(left, right, spec)
     notes = [
         {"code": warning_name, "severity": "info", "message": f"{warning_name} ignored for this motion phase"}
         for warning_name in ignored
@@ -243,6 +246,7 @@ def compare_frames(left: dict[str, Any], right: dict[str, Any], spec: dict[str, 
             "headTopDriftPx": round(head_top_drift, 3),
             "adjacentSilhouetteIou": round(iou, 3),
             "meanLuminanceShiftPct": round(luminance_delta, 3),
+            "brightnessShiftLevels": round(tone.brightness_shift(right["meanColor"], left["meanColor"]), 3),
             "dominantHueShiftDegrees": round(hue_shift, 3),
         },
         "warnings": warnings,
@@ -288,6 +292,49 @@ def edge_padding_warnings(frame: dict[str, Any], spec: dict[str, Any]) -> list[d
             )
     frame["edgePadding"] = paddings
     return warnings
+
+
+def tone_warnings(frame: dict[str, Any], first: dict[str, Any], spec: dict[str, Any]) -> list[dict[str, Any]]:
+    """A frame lighter, darker, or tinted differently from the first one can flicker when played."""
+    brightness = tone.brightness_shift(frame["meanColor"], first["meanColor"])
+    tint = tone.tint_shift(frame["meanColor"], first["meanColor"])
+    frame["brightnessShiftLevels"] = round(brightness, 3)
+    frame["tintShiftLevels"] = round(tint, 3)
+    warnings: list[dict[str, Any]] = []
+    limit = tone.limit_for(spec, frame["index"], "brightnessShiftLevels")
+    if limit is not None and abs(brightness) > limit:
+        side = "brighter" if brightness > 0 else "darker"
+        add_warning(warnings, "brightnessShiftLevels", f"{side} than the first frame, so the loop may flicker", brightness, limit)
+    limit = tone.limit_for(spec, frame["index"], "tintShiftLevels")
+    if limit is not None and tint > limit:
+        add_warning(warnings, "tintShiftLevels", "a different tint from the first frame, so the loop may flicker", tint, limit)
+    return warnings
+
+
+def neighbor_tone_warnings(left: dict[str, Any], right: dict[str, Any], spec: dict[str, Any]) -> list[dict[str, Any]]:
+    metric = "neighborBrightnessShiftLevels"
+    limits = [tone.limit_for(spec, frame["index"], metric) for frame in (left, right)]
+    step = abs(tone.brightness_shift(right["meanColor"], left["meanColor"]))
+    warnings: list[dict[str, Any]] = []
+    if None not in limits and step > max(limits):
+        add_warning(warnings, metric, "brightness jumps between these two frames", step, max(limits))
+    return warnings
+
+
+def print_tone(frames: list[dict[str, Any]], frame_warnings: list[dict[str, Any]], comparisons: list[dict[str, Any]]) -> None:
+    if len(frames) < 2:
+        return
+    print(f"\ntone, in levels from frame {frames[0]['index']:03d}:")
+    for frame, item in zip(frames[1:], frame_warnings[1:]):
+        flagged = [warning for warning in item["warnings"] if warning["metric"] in tone.DEFAULT_LIMITS]
+        print(
+            f"- frame {frame['index']:03d} {frame['label']}: brightness {frame['brightnessShiftLevels']:+.1f}, "
+            f"tint {frame['tintShiftLevels']:.1f}" + "".join(f"  WARNING: {warning['message']} (limit {warning['threshold']})" for warning in flagged)
+        )
+    for item in comparisons:
+        for warning in item["warnings"]:
+            if warning["metric"] in tone.DEFAULT_LIMITS:
+                print(f"- {item['from']:03d}->{item['to']:03d}: WARNING: {warning['message']} ({warning['value']:.1f}, limit {warning['threshold']})")
 
 
 def print_table(comparisons: list[dict[str, Any]], structural_failures: list[dict[str, Any]]) -> None:
@@ -344,7 +391,11 @@ def main() -> None:
     frames.sort(key=lambda item: item["index"])
     stabilize_frame_anchor_x(frames, spec)
     frame_warnings = [
-        {"frameIndex": frame["index"], "frameLabel": frame["label"], "warnings": edge_padding_warnings(frame, spec)}
+        {
+            "frameIndex": frame["index"],
+            "frameLabel": frame["label"],
+            "warnings": edge_padding_warnings(frame, spec) + tone_warnings(frame, frames[0], spec),
+        }
         for frame in frames
     ]
     comparisons = [compare_frames(left, right, spec) for left, right in zip(frames, frames[1:])]
@@ -372,6 +423,7 @@ def main() -> None:
     }
     output_path.write_text(json.dumps(result, indent=2) + "\n")
     print_table(comparisons, structural_failures)
+    print_tone(frames, frame_warnings, comparisons)
     print(f"\nwrote validation report to {output_path}")
     if structural_failures:
         raise SystemExit(1)

@@ -80,6 +80,9 @@ def warning_index(validation: dict[str, Any]) -> dict[int, list[str]]:
         label = f"{comparison['from']:03d}->{comparison['to']:03d}: {len(warnings)}"
         for index in (comparison["from"], comparison["to"]):
             by_frame.setdefault(index, []).append(label)
+    for item in validation.get("frameWarnings", []):
+        if any(warning["metric"] in ("brightnessShiftLevels", "tintShiftLevels") for warning in item["warnings"]):
+            by_frame.setdefault(item["frameIndex"], []).append("tone")
     for failure in validation.get("structuralFailures", []):
         by_frame.setdefault(failure["index"], []).append("structural")
     return by_frame

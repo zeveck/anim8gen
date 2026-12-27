@@ -66,7 +66,9 @@
       "visibleAreaVariancePct": 40,
       "centroidJumpPx": 24,
       "adjacentSilhouetteIouMin": 0.35,
-      "meanLuminanceShiftPct": 15,
+      "brightnessShiftLevels": 4,
+      "neighborBrightnessShiftLevels": 6,
+      "tintShiftLevels": 8,
       "dominantHueShiftDegrees": 12
     },
     "motionPhases": [
@@ -87,7 +89,8 @@
         },
         "ignoredWarnings": [
           "dominantHueShiftDegrees",
-          "meanLuminanceShiftPct"
+          "brightnessShiftLevels",
+          "tintShiftLevels"
         ]
       }
     ]

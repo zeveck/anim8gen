@@ -13,6 +13,7 @@ from statistics import median
 from PIL import Image
 
 import render_options
+import tone
 
 
 def parse_args() -> argparse.Namespace:
@@ -400,6 +401,7 @@ def main() -> None:
         "targetXBounds": [round(target_x_min, 3), round(target_x_max, 3)],
         "frames": [],
     }
+    canvases: dict[int, Image.Image] = {}
     for item in loaded:
         frame = item["frame"]
         min_x, min_y, max_x, max_y = item["bbox"]
@@ -425,7 +427,7 @@ def main() -> None:
         canvas.alpha_composite(crop, offset)
 
         out = output_dir / output_name(frame)
-        canvas.save(out)
+        canvases[frame["index"]] = canvas
         metrics["frames"].append(
             {
                 "index": frame["index"],
@@ -447,6 +449,15 @@ def main() -> None:
                 "appliedOffset": list(offset),
             }
         )
+
+    # Only when asked for (render.matchTone): the raw frames keep their own colours.
+    first = min(canvases)
+    matched = tone.frames_to_match(spec, canvases)
+    for index in matched:
+        canvases[index] = tone.match(canvases[index], canvases[first])
+    metrics["toneMatchedFrames"] = matched
+    for record in metrics["frames"]:
+        canvases[record["index"]].save(record["output"])
 
     metrics_path = Path(spec["generation"]["candidateManifest"]).parent / "alignment-metrics.json"
     metrics_path.write_text(json.dumps(metrics, indent=2) + "\n")

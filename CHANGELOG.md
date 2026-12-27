@@ -8,6 +8,23 @@ The running version is printed by
 `python3 <skill-dir>/scripts/skill_paths.py version` and recorded as
 `generation.anim8genVersion` in every new package spec.
 
+## v2026.12.27
+
+Accepted loops that flicker ([#5](https://github.com/zeveck/anim8gen/issues/5)):
+
+- Validation now compares every frame's brightness and colour with the first
+  frame's, over opaque pixels, and warns when the loop may flicker: over 4
+  levels (of 255) of brightness, 8 of tint, or 6 of brightness between
+  neighbors. It used to compare neighbors only, and warn over 15 %. Older
+  packages get the check too, the next time they're validated.
+- A frame meant to flash can say so: a motion phase that ignores
+  `brightnessShiftLevels` and `tintShiftLevels` (or, as before,
+  `meanLuminanceShiftPct` and `dominantHueShiftDegrees`).
+- When you ask for it, the frames that are off can be matched to the first
+  frame's colours (`render.matchTone`). Transparency and the raw frames never change.
+- The preview's large view starts at the animation's own speed, where flicker
+  shows. It used to start at 1 frame a second.
+
 ## v2026.11.3
 
 Fixes from a fourth bug review ([#4](https://github.com/zeveck/anim8gen/issues/4)):

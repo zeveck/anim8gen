@@ -205,7 +205,10 @@ requests where the user only wants a single static image.
     `frames/`, `preview.html`, `<id>.gif`, and `<id>.webp` when WebP export is
     available; raw candidates should appear only when they materially differ
     from final aligned frames.
-21. Review the contact sheet and exported preview. For grounded in-place
+21. Review the contact sheet and exported preview, and the tone lines
+    `validate-sprites` printed: a frame lighter, darker, or tinted differently
+    from the first can make the loop flicker ("Matching tone" below). Watch the
+    preview play at its own speed, where flicker shows. For grounded in-place
     sprites, keep
     `alignment.stabilizeAnchorX` enabled so tails, paws, robes, or weapons do
     not move the registration point. Use bottom-center anchors for grounded
@@ -357,6 +360,8 @@ Minimum review checks:
   subjects, complex background, or baked preview-only effects.
 - Animation continuity: size, anchor, baseline, centroid drift, and silhouette
   changes are acceptable or documented.
+- Tone continuity: every frame has the first frame's brightness and colours,
+  unless it is meant to flash.
 - Runtime separation: preview effects stay out of source sprite pixels unless
   the user explicitly requested baked pixels.
 - Preview layout separation: `preview.displayOffsets` may shift an accepted
@@ -364,6 +369,33 @@ Minimum review checks:
   evidence.
 
 Use `references/review-checklist.md` for candidate acceptance notes.
+
+## Matching Tone
+
+`validate-sprites` compares each frame's mean brightness and colour, over its
+opaque pixels, with the first frame's, and warns over
+`validation.defaultThresholds.brightnessShiftLevels` (4 of 255 levels) or
+`tintShiftLevels` (8), or when two neighbors differ by more than
+`neighborBrightnessShiftLevels` (6). Look at each flagged frame:
+
+- **It is meant to flash** (a muzzle, a glow, an explosion, a bright slash):
+  add a `validation.motionPhases` entry with its `frames` and
+  `"ignoredWarnings": ["brightnessShiftLevels", "tintShiftLevels"]`.
+- **It shows something the first frame doesn't** (a pale belly, more of a
+  dark coat), and its own colours match: accept it with a note.
+- **It came out in another tone:** regenerate it, or offer to match it, for
+  example: "Frame 2 came out a little lighter, so the loop flickers. Want me
+  to match its colours to the first frame?" Only when the user says yes, or
+  asked for it already, set `render.matchTone` in the spec to `true` (every
+  frame over a limit, unless it is meant to flash) or to the frame indexes,
+  such as `[2]`, and run align, validate, contact sheet, preview, and the
+  exports again. It changes only the aligned frames' colours: never their
+  transparency, and never the raw frames. **Then look at each matched frame
+  beside its raw one.** Matching evens out the whole frame, so when the frame
+  shows something the first one doesn't (a red face, a green coat, a blue
+  light), that can change colour, and the tone lines can't see it: they read
+  near 0 after any match. If a colour changed, take that frame out of
+  `matchTone` and regenerate it instead.
 
 ## Package Initialization
 

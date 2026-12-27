@@ -200,6 +200,11 @@ def build_spec(
     reference_cleanup = brief.get("referenceCleanup", True)
     if not isinstance(reference_cleanup, bool):
         raise SystemExit("brief.referenceCleanup must be a boolean")
+    match_tone = brief.get("matchTone", False)
+    if not isinstance(match_tone, bool) and not (
+        isinstance(match_tone, list) and all(isinstance(item, int) and not isinstance(item, bool) for item in match_tone)
+    ):
+        raise SystemExit("brief.matchTone must be true, false, or an array of frame indexes")
     runtime_effects = brief.get("runtimeEffects", [])
     if not isinstance(runtime_effects, list) or not all(isinstance(item, str) for item in runtime_effects):
         raise SystemExit("brief.runtimeEffects must be an array of strings")
@@ -248,6 +253,7 @@ def build_spec(
             "paletteLimit": brief.get("paletteLimit", 48),
             "resampling": resampling,
             "edgeTreatment": edge_treatment,
+            "matchTone": match_tone,
         },
         "generation": {
             "preferredSkill": "imagegen2",
@@ -282,7 +288,9 @@ def build_spec(
                 "visibleAreaVariancePct": 20,
                 "centroidJumpPx": 5,
                 "adjacentSilhouetteIouMin": 0.55,
-                "meanLuminanceShiftPct": 15,
+                "brightnessShiftLevels": 4,
+                "neighborBrightnessShiftLevels": 6,
+                "tintShiftLevels": 8,
                 "dominantHueShiftDegrees": 12,
             },
             "motionPhases": [],

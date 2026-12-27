@@ -27,6 +27,8 @@ import export_webp  # noqa: E402
 import export_public_demo  # noqa: E402
 import make_preview  # noqa: E402
 import render_options  # noqa: E402
+import tone  # noqa: E402
+import validate_sprites  # noqa: E402
 
 SKILL_SCRIPT_DIR = REPO_ROOT / ".codex" / "skills" / "anim8gen" / "scripts"
 sys.path.insert(0, str(SKILL_SCRIPT_DIR))
@@ -663,6 +665,7 @@ def test_anim8gen_skill_runtime_bundle_is_minimal_and_self_contained() -> None:
         "make_contact_sheet.py",
         "make_preview.py",
         "render_options.py",
+        "tone.py",
         "validate_sprites.py",
     }
     expected_config = {"brief.schema.json", "template.animation-spec.json"}
@@ -1933,6 +1936,149 @@ def test_unstabilized_anchor_x_does_not_clip_reaching_frames() -> None:
         {"stabilizeAnchorX": False},
     )
     assert_inside_padding(metrics)
+
+
+def shaded_sprite(path: Path, shift: tuple[int, int, int] = (0, 0, 0), size: int = 48) -> None:
+    """A soft-edged body with two colours and a dark outline, every channel moved by shift."""
+    image = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    for y in range(4, size - 4):
+        for x in range(8, size - 8):
+            edge = x in (8, size - 9) or y in (4, size - 5)
+            base = (40, 28, 20) if edge or (x + y) % 9 == 0 else (180, 120 + y, 60) if y < size // 2 else (90 + x, 80, 50)
+            color = tuple(min(255, max(0, value + moved)) for value, moved in zip(base, shift))
+            image.putpixel((x, y), (*color, 120 if edge else 255))
+    image.save(path)
+
+
+def tone_run(root: Path, shifts: list[tuple[int, int, int]], changes: dict | None = None, match_tone: object = False) -> tuple[dict, str, dict]:
+    """Align and validate frames shifted in tone; returns the report, what was printed, and the alignment metrics."""
+    raw, aligned, manifests = root / "raw", root / "aligned", root / "manifests"
+    for folder in (raw, aligned, manifests):
+        folder.mkdir(exist_ok=True)
+    frames = [{"index": i, "label": f"f{i}", "pose": "sit", "anchor": "body_bottom_center"} for i in range(len(shifts))]
+    for i, shift in enumerate(shifts):
+        shaded_sprite(raw / f"frame-{i:03d}.retry-001.png", shift)
+    spec = json.loads((SKILL_SCRIPT_DIR.parent / "runtime" / "config" / "template.animation-spec.json").read_text())
+    spec["frames"] = frames
+    spec["generation"].update(candidateManifest=str(manifests / "candidates.jsonl"), acceptedManifest=str(manifests / "accepted-frames.json"))
+    spec["validation"].update(changes or {})
+    spec["render"]["matchTone"] = match_tone
+    spec_path, report = root / "spec.json", root / "report.json"
+    spec_path.write_text(json.dumps(spec))
+    run_command([sys.executable, str(RUNTIME_TOOLS_DIR / "align_frames.py"), "--spec", str(spec_path), "--input", str(raw), "--output", str(aligned)], cwd=root)
+    result = run_command([sys.executable, str(RUNTIME_TOOLS_DIR / "validate_sprites.py"), "--spec", str(spec_path), "--frames", str(aligned), "--out", str(report)], cwd=root)
+    return json.loads(report.read_text()), result.stdout, json.loads((manifests / "alignment-metrics.json").read_text())
+
+
+def tone_metrics(report: dict) -> list[tuple[int, str]]:
+    found = [(item["frameIndex"], warning["metric"]) for item in report["frameWarnings"] for warning in item["warnings"]]
+    found += [(item["from"], warning["metric"]) for item in report["comparisons"] for warning in item["warnings"]]
+    return sorted(item for item in found if item[1] in tone.DEFAULT_LIMITS)
+
+
+def test_tone_check_flags_a_frame_that_would_flicker() -> None:
+    # Brightness 7 levels off, a frame 3 levels off (fine), and one of the same brightness but another tint.
+    with tempfile.TemporaryDirectory() as tmp:
+        report, printed, _ = tone_run(Path(tmp), [(0, 0, 0), (7, 7, 7), (3, 3, 3), (26, -9, 13)])
+    assert tone_metrics(report) == [(0, "neighborBrightnessShiftLevels"), (1, "brightnessShiftLevels"), (3, "tintShiftLevels")], tone_metrics(report)
+    assert 6.5 < report["frames"][1]["brightnessShiftLevels"] < 7.5
+    assert "frame 001 f1: brightness +7.0" in printed and "may flicker" in printed
+    # The old check, 15 % against the neighbor, let all of these pass.
+    assert max(item["metrics"]["meanLuminanceShiftPct"] for item in report["comparisons"]) < 15
+
+
+def test_tone_check_catches_frames_off_both_ways() -> None:
+    # Each is within 4 levels of the first frame, but they swing 7 between them.
+    with tempfile.TemporaryDirectory() as tmp:
+        report, _, _ = tone_run(Path(tmp), [(0, 0, 0), (4, 3, 4), (-3, -4, -3)])
+    assert tone_metrics(report) == [(1, "neighborBrightnessShiftLevels")], tone_metrics(report)
+
+
+def test_tone_check_leaves_a_flash_alone() -> None:
+    shifts = [(0, 0, 0), (40, 40, 10), (0, 0, 0)]
+    for ignored in (["brightnessShiftLevels", "tintShiftLevels"], ["meanLuminanceShiftPct", "dominantHueShiftDegrees"]):
+        phase = {"motionPhases": [{"name": "muzzle", "frames": [1], "ignoredWarnings": ignored}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            report, _, metrics = tone_run(Path(tmp), shifts, phase, match_tone=True)
+        assert tone_metrics(report) == [], (ignored, tone_metrics(report))
+        assert metrics["toneMatchedFrames"] == []
+
+
+def test_tone_check_finds_a_flash_inside_a_longer_phase() -> None:
+    phases = [{"name": "attack", "frames": [1, 2]}, {"name": "flash", "frames": [2], "ignoredWarnings": ["brightnessShiftLevels", "tintShiftLevels"]}]
+    for order in (phases, phases[::-1]):
+        with tempfile.TemporaryDirectory() as tmp:
+            report, _, metrics = tone_run(Path(tmp), [(0, 0, 0), (8, 8, 8), (40, 40, 10)], {"motionPhases": order}, match_tone=True)
+        assert tone_metrics(report) == [], tone_metrics(report)
+        assert metrics["toneMatchedFrames"] == [1], metrics["toneMatchedFrames"]
+
+
+def test_match_tone_leaves_frames_that_are_close_enough() -> None:
+    # Frame 1 is under the limits; 2 is over; 3 and 4 are each under, but swing 7 between them, so one of them is matched.
+    with tempfile.TemporaryDirectory() as tmp:
+        report, _, metrics = tone_run(Path(tmp), [(0, 0, 0), (2, 2, 2), (9, 9, 9), (3, 3, 3), (-4, -4, -3)], match_tone=True)
+    assert metrics["toneMatchedFrames"] == [2, 4], metrics["toneMatchedFrames"]
+    assert tone_metrics(report) == [], tone_metrics(report)
+
+
+def test_tone_check_covers_specs_from_before_it() -> None:
+    old = json.loads((REPO_ROOT / "examples" / "specs" / "quality-cat-pounce-v2.json").read_text())["validation"]["defaultThresholds"]
+    old = {key: value for key, value in old.items() if key not in tone.DEFAULT_LIMITS}
+    with tempfile.TemporaryDirectory() as tmp:
+        report, _, _ = tone_run(Path(tmp), [(0, 0, 0), (12, 12, 12)], {"defaultThresholds": old})
+    assert (1, "brightnessShiftLevels") in tone_metrics(report)
+
+
+def test_match_tone_only_when_asked_and_keeps_alpha() -> None:
+    shifts = [(0, 0, 0), (14, 10, 6), (-9, -6, -12)]
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        _, _, metrics = tone_run(root, shifts)
+        assert metrics["toneMatchedFrames"] == []
+        plain = [Image.open(root / "aligned" / f"frame-{i:03d}.f{i}.png").convert("RGBA").copy() for i in range(3)]
+        raw = [(root / "raw" / f"frame-{i:03d}.retry-001.png").read_bytes() for i in range(3)]
+        report, _, metrics = tone_run(root, shifts, match_tone=[1])
+        assert metrics["toneMatchedFrames"] == [1]
+        found = tone_metrics(report)
+        assert (1, "brightnessShiftLevels") not in found and (2, "brightnessShiftLevels") in found, found
+        report, _, metrics = tone_run(root, shifts, match_tone=True)
+        assert metrics["toneMatchedFrames"] == [1, 2]
+        assert tone_metrics(report) == [], tone_metrics(report)
+        for i in range(3):
+            after = Image.open(root / "aligned" / f"frame-{i:03d}.f{i}.png").convert("RGBA")
+            assert after.getchannel("A").tobytes() == plain[i].getchannel("A").tobytes()
+            assert (after.tobytes() == plain[i].tobytes()) == (i == 0)
+            # Hidden pixels stay as they were, so scaled edges get no halo.
+            assert after.getpixel((0, 0)) == (0, 0, 0, 0)
+            assert (root / "raw" / f"frame-{i:03d}.retry-001.png").read_bytes() == raw[i]
+        assert abs(report["frames"][1]["brightnessShiftLevels"]) < 1 and report["frames"][1]["tintShiftLevels"] < 1
+
+
+def test_example_demos_have_no_tone_warnings() -> None:
+    # The knight's slash and the explosions are meant to flash: their specs say so.
+    for spec_path in sorted((REPO_ROOT / "examples" / "specs").glob("*.json")):
+        spec = json.loads(spec_path.read_text())
+        frames_dir = REPO_ROOT / "public" / "demos" / spec["id"] / "frames"
+        if not frames_dir.is_dir():
+            continue
+        frames = [
+            {"index": frame["index"], "meanColor": tone.mean_color(Image.open(frames_dir / validate_sprites.output_name(frame)).convert("RGBA"))}
+            for frame in spec["frames"]
+        ]
+        for frame, after in zip(frames, [*frames[1:], frames[0]]):
+            assert validate_sprites.tone_warnings(frame, frames[0], spec) == [], (spec["id"], frame)
+            assert validate_sprites.neighbor_tone_warnings(frame, after, spec) == [], (spec["id"], frame)
+
+
+def test_preview_starts_at_the_animations_own_speed() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        spec = base_spec()
+        for name in ("frame-000.idle.png", "frame-001.hop.png", "frame-002.return.png"):
+            write_frame(root / name, (255, 0, 0, 255))
+        html = make_preview.render_html(make_preview.build_payload(spec, {"frames": []}, root, root / "preview.html"))
+    assert "fpsInput.value = String(payload.fps || 1);\n    meta.textContent" in html
+    assert "fpsInput.value = fpsInput.min" not in html
 
 
 def run() -> None:
