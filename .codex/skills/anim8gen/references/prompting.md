@@ -53,6 +53,28 @@ expected number of legs, arms, paws, fins, wings, eyes, fingers, held weapons,
 and facial features. Treat extra appendages or malformed anatomy as rejected
 artifacts, even if the pose is otherwise readable.
 
+## Walks and runs
+
+Asked in words for "the other leg forward", the image model tends to draw the
+same leg again, and the loop limps. Give it a drawn leg pose for each frame:
+
+```bash
+python3 "$(python3 <skill-dir>/scripts/skill_paths.py walk-guides)" \
+  --out .anim8gen/runs/<id>/reference/legs --heading down-right --tilt 25
+```
+
+- `--heading` is the way the character walks on the screen: right, left, down
+  (toward the viewer), up, or between two. `--tilt` is how far the camera
+  looks down: 0 from the side, about 25 to 30 for isometric. `--gait run` for
+  a run, `--frames 2` for only the two wide steps.
+- It draws a mannequin for each frame and prints a `prompt` for each. Use that
+  sentence unchanged in the frame's prompt, after the identity lock, and pass
+  the canonical reference as the first `--image` and the guide as the last.
+  Leave out other pose references: the model copies their legs.
+- Use its frame order and labels: left-ahead, right-passing, right-ahead,
+  left-passing.
+- It's for two-legged characters.
+
 Name identity locks explicitly in each later-frame prompt:
 
 ```text

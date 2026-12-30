@@ -50,7 +50,10 @@ class Anim8genLayout:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("animation_id", help="Animation package id.")
-    parser.add_argument("--project-root", default=".", help="Project root or directory inside the project.")
+    parser.add_argument(
+        "--project-root",
+        help="The project's folder, used exactly as given. Default: the git project around the current directory.",
+    )
     parser.add_argument("--workspace-root", help="Override ANIM8GEN_WORKSPACE_ROOT for this resolution.")
     parser.add_argument("--export-root", help="Override ANIM8GEN_EXPORT_ROOT for this resolution.")
     parser.add_argument("--tmpdir", help="Override ANIM8GEN_TMPDIR for this resolution.")
@@ -72,10 +75,16 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def _project_root(start: Path) -> Path:
-    current = start.expanduser().resolve()
+def _project_root(given: Path | str | None) -> Path:
+    """A folder that was named is used as it is, even inside another git project.
+
+    Only when none is named does the search go up to the nearest .git.
+    """
+    current = Path(given or ".").expanduser().resolve()
     if current.is_file():
         current = current.parent
+    if given:
+        return current
     for candidate in (current, *current.parents):
         if (candidate / ".git").exists():
             return candidate
@@ -104,7 +113,7 @@ def resolve_layout(
     skill_dir: Path = SKILL_DIR,
 ) -> Anim8genLayout:
     env = os.environ if env is None else env
-    root = _project_root(Path(project_root or "."))
+    root = _project_root(project_root)
 
     workspace_value = str(workspace_root or env.get("ANIM8GEN_WORKSPACE_ROOT", DEFAULT_WORKSPACE_ROOT))
     workspace = _resolve_under_project(root, workspace_value)

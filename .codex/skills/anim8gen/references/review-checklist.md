@@ -24,6 +24,21 @@ Reject frames with wrong pose, wrong identity, view drift, extra subjects, text,
 watermarks, labels, complex backgrounds, baked effects, or crop/scale problems
 that cannot be fixed with alignment metadata.
 
+## Walks and runs
+
+Each frame can look right alone while the loop limps, both steps leading with
+the same leg.
+
+- Put the two wide steps side by side, enlarged from the hips down, with their
+  leg guides. Trace each front leg up to its hip: it must be the other hip in
+  the second one.
+- In an angled view one wide step shows a clear gap between the thighs, and
+  the other shows the legs crossing. Two gaps, or two crossings, is a fault.
+- The same for the two in-between frames: the leg that stands in one swings in
+  the other.
+- Reject a wrong leg as `rejected-pose` and generate it again with the guide.
+  A long coat or robe can hide the legs; then say so in the notes.
+
 ## Tone
 
 Frames made one at a time often come out a little lighter, darker, or warmer

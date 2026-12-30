@@ -17,7 +17,7 @@ import layout_paths
 SCRIPT_DIR = Path(__file__).resolve().parent
 SKILL_DIR = SCRIPT_DIR.parent
 
-ANIM8GEN_VERSION = "2026.12.27"
+ANIM8GEN_VERSION = "2026.12.30"
 
 # imagegen2 releases from this version on support --transparent-mode
 # native-alpha (GPT Image 2.5 and 2.6). Older copies only offer chroma-key. Used only
@@ -36,6 +36,7 @@ def parse_args() -> argparse.Namespace:
             "prepare-references",
             "validate-review-records",
             "create-synthetic-frames",
+            "walk-guides",
             "runtime-tools",
             "runtime-config",
             "align-frames",
@@ -262,6 +263,7 @@ def main() -> None:
         "prepare-references": SCRIPT_DIR / "prepare_references.py",
         "validate-review-records": SCRIPT_DIR / "validate_review_records.py",
         "create-synthetic-frames": SCRIPT_DIR / "create_synthetic_frames.py",
+        "walk-guides": SCRIPT_DIR / "walk_guides.py",
         "runtime-tools": runtime_tools,
         "runtime-config": runtime_config,
         "align-frames": runtime_tools / "align_frames.py",

@@ -19,7 +19,10 @@ requests where the user only wants a single static image.
 
 ## Workflow
 
-1. Locate the project root from the user's current working directory. Do not
+1. Locate the project root from the user's current working directory. When the
+   work is a project in its own folder inside another repository (a game in a
+   folder of games), the root is that folder, not the outer repository: name it
+   with `--project-root`, which is used exactly as given. Do not
    create or copy a repo-root `anim8gen/` workbench for normal use. This skill
    carries its own runtime tools and minimal config templates under
    `runtime/`, while per-run project state belongs under `.anim8gen/runs/<id>`
@@ -151,7 +154,9 @@ requests where the user only wants a single static image.
    Copy or symlink the accepted canonical image to
    `.anim8gen/runs/<id>/reference/reference.png` when practical, and record it
    in the manifests.
-13. Generate later raw frame candidates into
+13. For a walk or a run of a two-legged character, first make leg guides
+   ("Walks and runs" in `references/prompting.md`). Generate later raw frame
+   candidates into
    `.anim8gen/runs/<id>/raw/frame-<index>.retry-<retry>.png` with the
    canonical reference passed as the first `--image`. For poses that depend on
    adjacent motion or user-provided frame references, pass those images as

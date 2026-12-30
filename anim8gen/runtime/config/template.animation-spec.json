@@ -25,7 +25,7 @@
   },
   "generation": {
     "preferredSkill": "imagegen2",
-    "anim8genVersion": "2026.12.27",
+    "anim8genVersion": "2026.12.30",
     "candidateManifest": ".anim8gen/runs/example-animation-id/manifests/candidates.jsonl",
     "acceptedManifest": ".anim8gen/runs/example-animation-id/manifests/accepted-frames.json",
     "retryBudget": 2

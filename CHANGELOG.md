@@ -8,6 +8,19 @@ The running version is printed by
 `python3 <skill-dir>/scripts/skill_paths.py version` and recorded as
 `generation.anim8genVersion` in every new package spec.
 
+## v2026.12.30
+
+- Walks and runs that limp ([#7](https://github.com/zeveck/anim8gen/issues/7)):
+  asked for "the other leg forward", the image model often drew the same leg
+  again. A new helper, `walk-guides`, draws the leg pose for each frame, from
+  any side, for the model to copy, with the words to go with it. Reviews of a
+  walk now compare its two steps.
+- `--project-root` is used exactly as given
+  ([#6](https://github.com/zeveck/anim8gen/issues/6)). For a project in a folder
+  inside another repository, files went to the outer repository's root, and
+  its `.gitignore` was changed. Without `--project-root`, the nearest git
+  project is still used.
+
 ## v2026.12.27
 
 Accepted loops that flicker ([#5](https://github.com/zeveck/anim8gen/issues/5)):

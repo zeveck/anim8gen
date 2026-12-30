@@ -35,7 +35,10 @@ def parse_args() -> argparse.Namespace:
             "--workspace-root and --export-root."
         ),
     )
-    parser.add_argument("--project-root", default=".", help="Project root for relative package paths.")
+    parser.add_argument(
+        "--project-root",
+        help="The project's folder, used exactly as given. Default: the git project around the current directory.",
+    )
     parser.add_argument(
         "--workspace-root",
         help="Hidden anim8gen workspace root. Defaults to ANIM8GEN_WORKSPACE_ROOT or .anim8gen.",
@@ -444,7 +447,7 @@ def main() -> None:
     brief = load_json(Path(args.brief))
     animation_id = require_text(brief, "id")
     if args.root:
-        project_root = Path(args.project_root).expanduser().resolve()
+        project_root = Path(args.project_root or ".").expanduser().resolve()
         root = Path(args.root).expanduser()
         if not root.is_absolute():
             root = project_root / root

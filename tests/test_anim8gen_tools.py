@@ -619,6 +619,69 @@ def test_anim8gen_layout_defaults_keep_state_hidden_and_exports_visible() -> Non
         assert not layout.scratch_root.is_relative_to(project)
 
 
+def test_named_project_root_is_used_inside_another_repository() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        outer = Path(tmp).resolve() / "games"
+        game = outer / "my-game"
+        game.mkdir(parents=True)
+        (outer / ".git").mkdir()
+
+        assert layout_paths.resolve_layout("hop", game, env={}).project_root == game
+        here = os.getcwd()
+        try:
+            os.chdir(game)
+            assert layout_paths.resolve_layout("hop", ".", env={}).project_root == game
+            assert layout_paths.resolve_layout("hop", env={}).project_root == outer
+        finally:
+            os.chdir(here)
+
+        brief = Path(tmp) / "brief.json"
+        frames = [{"index": i, "label": f"f-{i}", "pose": "hop"} for i in range(2)]
+        brief.write_text(json.dumps({"id": "hop", "subject": "frog", "segmentation": "native-alpha", "frames": frames}))
+        subprocess.run(
+            [sys.executable, str(INIT_PACKAGE_SCRIPT), "--brief", str(brief), "--project-root", "."],
+            check=True, cwd=game, capture_output=True,
+        )
+        assert (game / ".anim8gen" / "runs" / "hop" / "config" / "hop.json").is_file()
+        assert ".anim8gen/" in (game / ".gitignore").read_text()
+        assert not (outer / ".anim8gen").exists() and not (outer / ".gitignore").exists()
+
+
+def test_walk_guides_alternate_legs_in_every_heading() -> None:
+    script = subprocess.run(
+        [sys.executable, str(SKILL_PATHS_SCRIPT), "walk-guides"], check=True, text=True, capture_output=True
+    ).stdout.strip()
+
+    def reach(path: str, colour: tuple[int, int, int]) -> tuple[float, float]:
+        """The middle of the lowest part of one leg."""
+        image = Image.open(path).convert("RGB")
+        data = image.load()
+        points = [(x, y) for y in range(image.height) for x in range(image.width) if data[x, y] == colour]
+        low = max(y for _, y in points)
+        foot = [x for x, y in points if y > low - 8]
+        return sum(foot) / len(foot), low
+
+    red, blue = (214, 40, 40), (29, 95, 209)
+    ahead = {"right": (1, 0), "left": (-1, 0), "down": (0, 1), "up": (0, -1),
+             "down-right": (1, 1), "down-left": (-1, 1), "up-right": (1, -1), "up-left": (-1, -1)}
+    with tempfile.TemporaryDirectory() as tmp:
+        for heading, (dx, dy) in ahead.items():
+            out = Path(tmp) / heading
+            result = subprocess.run(
+                [sys.executable, script, "--out", str(out), "--heading", heading, "--tilt", "25", "--size", "128"],
+                check=True, text=True, capture_output=True,
+            )
+            frames = json.loads(result.stdout)["frames"]
+            assert [f["label"] for f in frames] == ["left-ahead", "right-passing", "right-ahead", "left-passing"]
+            for frame, first, second in ((frames[0], blue, red), (frames[2], red, blue)):
+                a, b = reach(frame["path"], first), reach(frame["path"], second)
+                assert (a[0] - b[0]) * dx + (a[1] - b[1]) * dy > 5, (heading, frame["label"], a, b)
+            wide = [frames[0]["prompt"], frames[2]["prompt"]]
+            assert wide[0] != wide[1]
+            # At an angle, exactly one of the two wide steps has the legs apart.
+            assert sum("spread wide apart" in text for text in wide) == (1 if dx and dy else 0), heading
+
+
 def test_anim8gen_layout_environment_overrides() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         project = Path(tmp) / "client"
